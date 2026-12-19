@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: croc-iocl-stage
+  labels:
+    environment: stage
+    app: croc-iocl
