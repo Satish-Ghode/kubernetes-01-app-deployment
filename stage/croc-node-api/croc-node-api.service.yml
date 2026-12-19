@@ -4,7 +4,7 @@ metadata:
   name: croc-node-api
   namespace: croc-iocl-stage
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app: croc-node-api
   ports:
