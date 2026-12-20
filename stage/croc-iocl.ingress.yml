@@ -15,4 +15,4 @@ spec:
               service:
                 name: croc-node-api   
                 port:
-                  number: 80
+                  number: 3000
