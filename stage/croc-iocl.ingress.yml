@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: croc-node-api
+  namespace: croc-iocl-stage
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: iocl-stage.satishghode.online   
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: croc-node-api   
+                port:
+                  number: 80
