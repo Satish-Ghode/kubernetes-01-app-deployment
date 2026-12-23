@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# 03-service.yaml
+# ---------------------------------------------------------------------------
+# WHAT:  The Service that applications use to reach the database. It gives a
+#        stable name and a stable internal IP, even if the pod is restarted
+#        or moved.
+#
+# CONNECT FROM INSIDE THE CLUSTER:
+#   Host:  timescaledb.timescale.svc.cluster.local   (or just "timescaledb"
+#          from a pod in the same namespace)
+#   Port:  5432
+#
+# CONNECT FROM YOUR LAPTOP (nothing is exposed to the internet):
+#   kubectl port-forward -n timescale svc/timescaledb 5432:5432
+#   then connect to localhost:5432
+#
+# TYPE:  ClusterIP = reachable only inside the cluster. This is deliberate.
+#        Do not use NodePort or LoadBalancer for a database unless you also
+#        restrict who can reach it.
+# APPLY: kubectl apply -f 03-service.yaml
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Service
+metadata:
+  name: croc-timescaledb
+  namespace: croc-iocl-stage
+  labels:
+    app: timescaledb
+spec:
+  type: ClusterIP
+  selector:
+    app: croc-timescaledb                # sends traffic to pods with this label
+  ports:
+  - name: postgres
+    port: 5432                      # port clients connect to
+    targetPort: postgres            # the container port NAMED "postgres"

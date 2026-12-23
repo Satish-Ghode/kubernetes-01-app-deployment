@@ -1,0 +1,26 @@
+# ---------------------------------------------------------------------------
+# 02-service-headless.yaml
+# ---------------------------------------------------------------------------
+# WHAT:  A "headless" Service (clusterIP: None) has no virtual IP and does no
+#        load balancing. Its only job is to give each StatefulSet pod a stable
+#        DNS name, for example:
+#          timescaledb-0.timescaledb-headless.timescale.svc.cluster.local
+#        The StatefulSet requires one (see serviceName in 04-statefulset.yaml).
+#        Applications should NOT use this one. They use 03-service.yaml.
+# APPLY: kubectl apply -f 02-service-headless.yaml
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Service
+metadata:
+  name: croc-timescaledb-headless
+  namespace: croc-iocl-stage
+  labels:
+    app: timescaledb
+spec:
+  clusterIP: None                   # None = headless
+  selector:
+    app: croc-timescaledb                # picks the pods that carry this label
+  ports:
+  - name: postgres
+    port: 5432                      # port exposed by the service
+    targetPort: postgres            # the container port NAMED "postgres"

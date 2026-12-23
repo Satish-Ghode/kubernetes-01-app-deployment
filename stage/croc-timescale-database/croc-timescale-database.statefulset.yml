@@ -1,0 +1,122 @@
+# ---------------------------------------------------------------------------
+# 04-statefulset.yaml
+# ---------------------------------------------------------------------------
+# WHAT:  A StatefulSet runs the database pod. Unlike a Deployment it gives the
+#        pod a fixed name (timescaledb-0) and its own persistent disk that is
+#        reattached to the pod whenever it restarts.
+#
+# NEEDS FIRST: 00-namespace, 01-secret, 02-service-headless, and a working
+#        StorageClass (local-path, see STORAGE below).
+# APPLY: kubectl apply -f 04-statefulset.yaml
+# CHECK: kubectl get pods,pvc -n timescale
+#        kubectl exec -it timescaledb-0 -n timescale -- psql -U postgres -c '\dx'
+#
+# STORAGE:
+#   storageClassName below must exist in your cluster. Check with:
+#     kubectl get storageclass
+#   local-path   = disk of the droplet (data is LOST if that droplet dies)
+#   If you move to DigitalOcean Block Storage, use that class name instead
+#   (usually do-block-storage) and delete the nodeSelector section.
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: croc-timescaledb
+  namespace: croc-iocl-stage
+  labels:
+    app: croc-timescaledb
+spec:
+  serviceName: croc-timescaledb-headless    # must match 02-service-headless.yaml
+  replicas: 1                          # ONE copy. More replicas would NOT be
+                                       # a replicated database, only separate
+                                       # empty ones. Use an operator for HA.
+  selector:
+    matchLabels:
+      app: croc-timescaledb                 # must match the pod labels below
+  template:
+    metadata:
+      labels:
+        app: timescaledb
+    spec:
+      terminationGracePeriodSeconds: 60   # time Postgres gets to shut down
+                                          # cleanly before it is killed
+
+      # PIN THE POD TO ONE NODE (required for local-path storage).
+      # Local-path data lives on one droplet, so the pod must always run there.
+      # Remove this block when you use network storage (DO Block Storage).
+      nodeSelector:
+        kubernetes.io/hostname: k8s-worker1
+
+      containers:
+      - name: timescaledb
+        # Pinned to PostgreSQL 17 so a restart never jumps a major version.
+        # Look up available tags on Docker Hub before changing it.
+        image: timescale/timescaledb:latest-pg17
+        ports:
+        - name: postgres               # services refer to this name
+          containerPort: 5432
+
+        env:
+        - name: POSTGRES_PASSWORD      # password of the "postgres" user
+          valueFrom:
+            secretKeyRef:
+              name: timescaledb-secret # from 01-secret.yaml
+              key: POSTGRES_PASSWORD
+        - name: PGDATA                 # store data in a SUBFOLDER of the disk,
+          value: /var/lib/postgresql/data/pgdata   # avoids "lost+found" errors
+        # Tell the image's auto-tuning how much it may use. Without these it
+        # looks at the whole droplet instead of this pod's limit.
+        - name: TS_TUNE_MEMORY
+          value: 2GB                   # keep equal to the memory limit below
+        - name: TS_TUNE_NUM_CPUS
+          value: "1"
+        # Optional: create an extra database on first start
+        # - name: POSTGRES_DB
+        #   value: appdb
+
+        resources:
+          requests:                    # what the scheduler reserves for the pod
+            cpu: 500m
+            memory: 1Gi
+          limits:                      # hard cap; above it the pod is killed
+            memory: 2Gi
+
+        # PROBES use "-h 127.0.0.1" (TCP) on purpose. During first start the
+        # image runs a temporary server that listens only on a Unix socket,
+        # so a TCP check avoids reporting "ready" too early.
+
+        # startupProbe: gives first start (init + tuning) up to 5 minutes
+        startupProbe:
+          exec:
+            command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+          periodSeconds: 5
+          failureThreshold: 60
+        # readinessProbe: pod receives traffic only while this passes
+        readinessProbe:
+          exec:
+            command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+          periodSeconds: 10
+          failureThreshold: 3
+        # livenessProbe: restarts the container if Postgres stops responding
+        livenessProbe:
+          exec:
+            command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+          periodSeconds: 20
+          failureThreshold: 6
+
+        volumeMounts:
+        - name: data                   # the disk from volumeClaimTemplates
+          mountPath: /var/lib/postgresql/data
+
+  # One disk (PersistentVolumeClaim) is created per pod from this template.
+  # Deleting the pod or the StatefulSet does NOT delete the disk by default,
+  # so your data survives.
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: ["ReadWriteOnce"]   # mounted read-write by one node at a time
+      storageClassName: local-path     # see STORAGE note at the top
+      resources:
+        requests:
+          storage: 20Gi                # disk size, pick based on data volume
